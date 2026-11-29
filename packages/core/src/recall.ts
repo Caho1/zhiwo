@@ -1,4 +1,5 @@
 import { servedFilter } from './compile.js';
+import { deliverCalendarDay } from './time.js';
 import { deliver, refusal, type Delivery } from './delivery.js';
 import { entityNeighbours } from './entities.js';
 import type { Embedder } from './lib/embedClient.js';
@@ -9,6 +10,9 @@ import type { ClientPolicy } from './types.js';
 import type { Vault } from './vault.js';
 
 export interface RecallOptions {
+  /** Only a caller that knows the user's time zone may resolve a relative calendar query. */
+  timeZone?: string;
+  referenceDate?: Date;
   facets?: string[];
   spaces?: string[];
   context?: string;
@@ -44,6 +48,8 @@ export async function recall(vault: Vault, policy: ClientPolicy, rawQuery: strin
   const limit = opts.limit ?? 8;
   const empty: Delivery = { items: [], dropped: [], tokens: 0, has: () => false };
   if (!q.query) return { ...empty, query: '', sanitized: q.sanitized, pending: 0 };
+  const calendar = deliverCalendarDay(vault, policy, q.query, { ...opts, tool: opts.tool ?? 'recall', limit });
+  if (calendar) return { ...calendar, query: q.query, sanitized: q.sanitized, pending: 0 };
   const filter = servedFilter(policy, { facets: opts.facets, spaces: opts.spaces, limit });
   const embedder = opts.embedder ?? null;
   const admissible = (h: Hit) => !refusal(policy, h.item, { context: opts.context });

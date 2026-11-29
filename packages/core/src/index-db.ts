@@ -23,6 +23,8 @@ interface Row {
 }
 
 export interface SearchFilter {
+  /** Exact calendar date of the event, independent of the record's creation or update timestamp. */
+  eventDate?: string;
   spaces?: string[];
   facets?: string[];
   kinds?: string[];
@@ -489,6 +491,10 @@ export class VaultIndex {
     inList('kind', f.kinds);
     inList('status', f.statuses ?? ['active']);
     inList('visibility', f.visibilities);
+    if (f.eventDate) {
+      clauses.push(`json_extract(${alias}.data, '$.eventDate') = ?`);
+      params.push(f.eventDate);
+    }
     return { sql: clauses.length ? clauses.join(' AND ') : '1', params };
   }
 

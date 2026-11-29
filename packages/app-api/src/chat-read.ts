@@ -1,4 +1,4 @@
-import { deliver, embedderFromEnv, modelEnvironmentForVault, recall, type AppTurnMemoryRef, type Item, type Vault } from '@zhiwo/core';
+import { deliver, deviceTimeZone, embedderFromEnv, modelEnvironmentForVault, recall, type AppTurnMemoryRef, type Item, type Vault } from '@zhiwo/core';
 import type { AppRuntimeHooks } from './types.js';
 
 export const LOOKUP_PREFIX = /^(?:[?？]\s*|\/(?:找|recall|search)(?:\s+|$))/i;
@@ -10,6 +10,8 @@ export function lookupReply(query: string, items: Item[]): string {
 }
 
 export async function lookup(hooks: AppRuntimeHooks, vault: Vault, query: string, opts: {
+  timeZone?: string;
+  referenceDate?: Date;
   incognito?: boolean;
   context?: string;
   localOnly?: boolean;
@@ -17,6 +19,8 @@ export async function lookup(hooks: AppRuntimeHooks, vault: Vault, query: string
   const env = modelEnvironmentForVault(vault.root);
   const embedder = opts.incognito ? null : embedderFromEnv(env, hooks.fetchImpl);
   const found = await recall(vault, vault.policy('app'), query, {
+    timeZone: opts.timeZone ?? deviceTimeZone(),
+    referenceDate: opts.referenceDate,
     context: opts.context,
     limit: 8,
     receipt: false,

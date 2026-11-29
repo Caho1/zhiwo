@@ -31,7 +31,7 @@ cli ───────────────────▶ server ──�
 
 | 层 | 模块 | 说明 |
 | --- | --- | --- |
-| 0 基础 | `types` `tools` `layout` `lock` `fsutil` `sqlite` `redact` `zip` `history` `templates` `lib/*` | 不依赖 core 里的其他模块 |
+| 0 基础 | `types` `tools` `layout` `lock` `fsutil` `sqlite` `redact` `zip` `history` `calendar` `templates` `lib/*` | 不依赖 core 里的其他模块 |
 | 1 格式 | `lifecycle` `markdown` `project` `sources` `transcripts` `index-db` `guard` `config` | 记录和来源怎么读写、怎么判断成立 |
 | 2 资料库 | `vault` `capture` | 所有对记录的读写；写入都在写锁里并留修订历史 |
 | 3 出口 | `delivery` `compile` `semantic` | 交给 AI 的唯一出口 `deliver()`、会话上下文编译、向量检索 |
@@ -41,6 +41,8 @@ cli ───────────────────▶ server ──�
 `lib/` 是从前身项目移植来的模块，保持行为和测试不变，在调用处适配。
 
 ## 一条规则只写一处
+
+桌面日期的日历换算由 `core/calendar.ts` 处理。归档使用来源轮次保存的时区，按日期召回由 `core/time.ts` 筛选发生日期并交给 `deliver()`。
 
 | 规则 | 唯一实现 | 调用方 |
 | --- | --- | --- |

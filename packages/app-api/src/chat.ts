@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  DATA_NOTICE, Vault, defaultSpaceFor, isLlmConfigured, isLlmLocal, modelEnvironmentForVault, policyCoversSpace,
+  DATA_NOTICE, Vault, defaultSpaceFor, deviceTimeZone, isLlmConfigured, isLlmLocal, modelEnvironmentForVault, policyCoversSpace,
   redact, streamChat, type AppTurn, type AppTurnMemoryRef, type ChatMessage, type Turn,
 } from '@zhiwo/core';
 import { retryChatExtraction } from './chat-archive.js';
@@ -19,6 +19,7 @@ type Answer = { reply: string; usedMemories: AppTurnMemoryRef[]; sentToCloud?: b
 
 interface TransientTurn {
   fingerprint: string;
+  timeZone: string;
   parts: Turn[];
   context?: string;
   engine?: 'text' | 'pi';
@@ -216,6 +217,8 @@ export function createAppChatRuntime(hooks: AppRuntimeHooks) {
           input: modelTurnText(prior.parts), reply: prior.turn.reply,
         }))),
         localOnly: false,
+        timeZone: current.timeZone,
+        referenceDate: new Date(current.turn.acceptedAt),
         embeddingsLocalOnly: true,
         context: current.context,
       };
@@ -237,6 +240,8 @@ export function createAppChatRuntime(hooks: AppRuntimeHooks) {
           input: modelTurnText(prior.segments), reply: prior.answer ?? '',
         }))),
         localOnly: Boolean(current.localOnly),
+        timeZone: current.timeZone ?? deviceTimeZone(),
+        referenceDate: new Date(current.acceptedAt),
         embeddingsLocalOnly: Boolean(current.localOnly || recent.some((prior) => prior.localOnly)),
         context: current.context,
         checkpointExpected: current.piCheckpointExpected,
@@ -422,7 +427,7 @@ export function createAppChatRuntime(hooks: AppRuntimeHooks) {
       status: intent === 'capture' ? 'ready' : 'accepted', extraction: intent === 'lookup' ? 'not_requested' : 'skipped',
       acceptedAt: new Date().toISOString(), usedMemories: [], savedCards: [], hypothesisCards: [], cardRefs: [], offlineMode: false,
     };
-    const entry: TransientTurn = { fingerprint, parts, context, query, instance: randomUUID(), turn };
+    const entry: TransientTurn = { fingerprint, timeZone: deviceTimeZone(), parts, context, query, instance: randomUUID(), turn };
     transient.set(id, entry);
     if (intent === 'capture') {
       notify(observer, { ...key, type: 'turn.accepted', turn });
@@ -443,6 +448,7 @@ export function createAppChatRuntime(hooks: AppRuntimeHooks) {
     }
     const run = async () => {
       const work = (vault: Vault) => lookup(hooks, vault, query ?? '', {
+        timeZone: entry.timeZone, referenceDate: new Date(turn.acceptedAt),
         ...key, context, localOnly: !key.incognito && vault.sources.getAppChatSources(key.conversationId).some((s) => s.localOnly),
       });
       let result: Awaited<ReturnType<typeof work>>;

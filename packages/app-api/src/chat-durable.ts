@@ -36,6 +36,8 @@ const MODEL_REQUEST_TIMEOUT_MS = 45_000;
 
 interface PreparedTurn {
   messages: ChatMessage[];
+  timeZone?: string;
+  referenceDate?: Date;
   localOnly: boolean;
   embeddingsLocalOnly?: boolean;
   context?: string;
@@ -334,6 +336,7 @@ export async function runDurableChat(opts: DurableChatOptions): Promise<void> {
         const now = new Date();
         try {
           const options = {
+            timeZone: turn.timeZone, referenceDate: turn.referenceDate,
             context: turn.context, receipt: false, limit: MAX_TOOL_RECORDS,
             embedder: toolEmbedder(tool, query, turn, toolContext.abortSignal), cachedVectorsOnly: true, budgetTokens: 1400,
           };
