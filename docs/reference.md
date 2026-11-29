@@ -30,6 +30,7 @@
     ├── ops.sqlite             抽取进度。可删，代价是全部重新抽取
     ├── app-turn-origin/       认证本机桌面来源。随本机备份，排除跨端同步
     ├── app-extract/           桌面归档的候选清单，配合 app-extract.lock 接续未完成的操作
+    ├── app-runtime/           桌面问答的本机运行检查点
     ├── queue/                 采集钩子留下的请求，由 zhiwo process 取走
     ├── history.sqlite         每条记录的历史版本。只追加，**不能**从别处重建
     ├── activity.jsonl         活动日志（超限按 `.1` 轮换）。只追加，**不能**从别处重建
@@ -246,7 +247,9 @@ token 估算：每个窗口的输入按「对话内容 + 约 1400 的提示词�
 
 桌面归档用本轮脱敏原话中的完整分句核对陈述和主张者。对不上原话的候选进入待确认。第三方推荐的记录保留主张者。Markdown 的写入效果和活动日志的 `operation` 用于在进程中断后恢复，重试沿用原动作与修订号。遇到已修改的目标时保留用户的版本，交由用户复核。
 
+桌面问答通过本机 Pi Durable 运行只读的 `recall` 和 `timeline`。一次用户问答可以有多次模型请求。问答回执中的 `appChat` 记录 `conversationId`、`turnId`、`attempt`、`request` 和 `toolCallId`，用于核对实际交付的记录版本。模型请求中途强制退出时，恢复原提交可能需要再次请求模型。完成的工具步骤可以复用，重试归档不会再次发送已完成的问答。协议需要保存完整推理文本时，在开始问答前选择文本路径。文本问答中途退出，可从已存的输入重试。
 
+Pi 的读取工具可以使用已有的记录向量。需要比对时，每次工具调用最多向获准的嵌入端点发送一次当前查询。尚未建立向量的记录仍可参与关键词检索。没有可用向量或接口失败时沿用关键词结果。无痕问答使用内存索引，含仅本地内容的对话只允许本地嵌入。
 
 ### 回看：那时候、时间线、原文
 
@@ -375,8 +378,8 @@ token 估算：每个窗口的输入按「对话内容 + 约 1400 的提示词�
 | `ZHIWO_LLM_MODEL` | 不填用该厂商的一个默认小模型 |
 | `ZHIWO_LLM_BASE_URL` | 兼容接口或本地服务的地址。OpenAI 兼容的本机接口可省略 key。本机模型请求禁用 HTTP 重定向 |
 | `ZHIWO_LLM_NO_JSON_MODE=1` | 接口不支持 `response_format` 时设置 |
-| `ZHIWO_LLM_MAX_TOKENS` | 输出额度的下限。推理模型先思考再回答，思考也占额度；输出被截断时会自动加倍重试一次，仍不够就调大它 |
-| `ZHIWO_LLM_EXTRA_BODY` | 一段 JSON，原样合并进请求体。用来传各家自己的参数，例如 `{"reasoning_effort":"low"}` |
+| `ZHIWO_LLM_MAX_TOKENS` | 输出额度的下限。抽取输出截断时会自动重试一次。桌面工具问答每次模型请求的输出上限为 2048 token |
+| `ZHIWO_LLM_EXTRA_BODY` | 合并进请求体的 JSON，用于传入厂商参数，例如 `{"reasoning_effort":"low"}`。指定工具、替换消息或使用需重放完整思考的设置时，桌面改用文字问答 |
 | `ZHIWO_EMBED_API_KEY` | 嵌入接口的 key。只有没设地址（即用 OpenAI 官方地址）时才回退到 `OPENAI_API_KEY`，不会把它发给别的主机 |
 | `ZHIWO_EMBED_BASE_URL` | 任何 OpenAI 兼容的 `/embeddings` 地址。本机地址不需要 key |
 | `ZHIWO_EMBED_MODEL` | 默认 `text-embedding-3-small` |
@@ -385,7 +388,9 @@ token 估算：每个窗口的输入按「对话内容 + 约 1400 的提示词�
 | `ZHIWO_EMBED_MIN_SIM` | 可选，向量相似度的绝对下限。默认不用绝对值，见下方「向量结果的取舍」 |
 | `ZHIWO_EMBED_OFF=1` | 有 key 也不用向量 |
 
-已实测的组合：Cloudflare Workers AI 的 OpenAI 兼容接口（地址形如 `https://api.cloudflare.com/client/v4/accounts/<账号 id>/ai/v1`），LLM 用 DeepSeek 推理模型，嵌入用 `@cf/baai/bge-m3`。其他厂商只有模拟测试。
+桌面在请求时读取当前资料库的模型设置。工具问答可用 OpenAI 兼容、Anthropic Messages 和 Gemini GenerateContent 接口。开启需要重放完整思考的模式时（如 DeepSeek 的思考模式和 Claude 扩展思考）会走文字问答。恢复在途工具问答时会核对模型和接口设置，同一配置可继续使用轮换后的密钥。
+
+原有模型调用已实测 Cloudflare Workers AI 的 OpenAI 兼容接口（`https://api.cloudflare.com/client/v4/accounts/<账号 id>/ai/v1`），LLM 用 DeepSeek 推理模型，嵌入用 `@cf/baai/bge-m3`。桌面工具协议使用脚本端点测试。
 
 ### 向量结果的取舍
 

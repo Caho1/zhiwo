@@ -86,6 +86,7 @@ Markdown 是事实来源；`.zhiwo/` 里的东西要么能重建，要么是特�
 | `.zhiwo/queue/` `process.lock` | 采集队列、后台进程锁 | `capture`、`cli/ops` | 临时 |
 | `.zhiwo/app-turn-origin/` | 本机桌面轮次的来源认证材料，限定哪些轮次可在这台机器上自动归档 | `sources` | 本地身份，随本机资料库备份，排除跨设备同步 |
 | `.zhiwo/app-extract/`、`.zhiwo/app-extract.lock` | 已准备的逐轮候选清单，以及领取归档工作的进程锁 | 桌面归档 worker、`extract` | 临时。待办来自来源 Markdown，已生效的操作由记录与修订历史核对 |
+| `.zhiwo/app-runtime/`、`.zhiwo/app-runtime.lock` | 以轮次实例分目录保存 Pi SQLite 检查点和请求预算，进程锁限定恢复者 | 桌面问答服务、Pi Durable | 在途问答的本地恢复依据，已交付的答复保存在来源中 |
 | `.zhiwo/config.json` | 客户端策略、信任、采集开关、置顶与上下文包 | `config`（经 `vault` 加锁和记日志） | 用户配置 |
 | `.zhiwo/.env` | 模型配置 | `vault`（启动时载入环境） | 用户配置 |
 | `.zhiwo/now.proposed.md` `now.bak.md` | 工作集生成草案与覆盖前备份 | `context-pack` | 能 / 临时 |
