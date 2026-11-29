@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import * as calendar from './calendar.js';
 import { appExtractionPlanPath } from './layout.js';
 import { SourceStore, evidenceRef, renderForExtraction, type AcceptAppTurnInput } from './sources.js';
 
@@ -17,6 +18,18 @@ const input = (over: Partial<AcceptAppTurnInput> = {}): AcceptAppTurnInput => ({
   conversationId: 'chat-1', turnId: 'turn-1', intent: 'capture', receipt: '已收下',
   segments: [{ role: 'user', text: '我习惯用纸画草图' }],
   at: new Date('2026-11-29T10:00:00.000Z'), ...over,
+});
+
+it('pins the zone of each new turn and never changes it on a duplicate submission after travel', () => {
+  const zone = vi.spyOn(calendar, 'deviceTimeZone');
+  try {
+    zone.mockReturnValue('Asia/Taipei');
+    const first = store.acceptAppTurn(input());
+    zone.mockReturnValue('America/Los_Angeles');
+    const reopened = new SourceStore(root);
+    expect(reopened.acceptAppTurn(input())).toMatchObject({ instance: first.instance, timeZone: 'Asia/Taipei' });
+    expect(reopened.acceptAppTurn(input({ turnId: 'after-travel' })).timeZone).toBe('America/Los_Angeles');
+  } finally { zone.mockRestore(); }
 });
 
 it('keeps distinct consecutive captures and reloads the original redacted receipt and status after restart', () => {

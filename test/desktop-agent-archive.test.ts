@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import type { AppChatTurnInput, AppChatTurnKey } from '@zhiwo/app-api';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { readReceipts, Vault } from '@zhiwo/core';
@@ -21,6 +22,31 @@ function complete({ response }: ModelCall, memories: unknown[]) {
 
 const capture = (key: AppChatTurnKey, text: string): AppChatTurnInput => ({
   ...key, intent: 'capture', parts: [{ kind: 'typed', text }],
+});
+
+it('retains the capture zone when another process archives after travel and after midnight', async () => {
+  const workspace = makeWorkspace();
+  const core = new URL('../packages/core/dist/index.js', import.meta.url).href;
+  execFileSync(process.execPath, ['--input-type=module', '-e', `
+    const { Vault } = await import(process.argv[1]);
+    const vault = Vault.open(process.argv[2]);
+    try {
+      vault.sources.acceptAppTurn({ conversationId: 'travel', turnId: 'meal', intent: 'capture',
+        at: new Date('2026-11-29T16:04:00Z'), segments: [{ role: 'user', text: '昨晚吃了汉堡' }] });
+    } finally { vault.close(); }
+  `, core, workspace.root], { env: { HOME: workspace.home, TZ: 'Asia/Taipei' } });
+  const model = await startModel();
+  const backend = startBackend(workspace, { endpoint: model.baseUrl, timeZone: 'America/Los_Angeles' });
+  await backend.call('archiveWake');
+  const call = await model.call(0);
+  expect(call.body.messages.at(-1)?.content).toContain('recorded on 2026-11-30 in Asia/Taipei');
+  complete(call, [{ title: '2026-11-28 ate a hamburger', content: 'On 2026-11-28, the user ate a hamburger.',
+    basis: 'stated', kind: 'episode', facet: 'note', eventDate: '2026-11-28', source_excerpt: 'ate a hamburger' }]);
+  await vi.waitFor(async () => {
+    const turn = await backend.call('get', { conversationId: 'travel', turnId: 'meal' });
+    expect(turn?.savedCards).toHaveLength(1);
+    expect(turn?.savedCards[0]).toMatchObject({ body: '昨晚吃了汉堡', eventDate: '2026-11-29', status: 'active' });
+  });
 });
 
 it('recovers the original archive cards after hard exits and exposes only established memories to permitted MCP clients', async () => {

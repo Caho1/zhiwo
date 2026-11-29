@@ -4,6 +4,7 @@ import {
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import YAML from 'yaml';
+import { deviceTimeZone } from './calendar.js';
 import { atomicWrite } from './fsutil.js';
 import { appendActivity } from './history.js';
 import { withFileLock } from './lock.js';
@@ -152,6 +153,8 @@ interface AppTurnMetadata {
   intent: AppTurnIntent;
   sequence: number;
   acceptedAt: string;
+  /** IANA time zone of the desktop when it accepted this turn. Absent in older sources. */
+  timeZone?: string;
   inputDigest: string;
   context?: string;
   cwd?: string;
@@ -599,6 +602,7 @@ export class SourceStore {
       const wantsArchive = extractRequested && appExtractionAllowed(native);
       const meta: AppTurnMetadata = {
         turnId, instance: randomUUID(), intent, sequence: (native.appTurns.at(-1)?.sequence ?? 0) + 1, acceptedAt: at,
+        timeZone: deviceTimeZone(),
         inputDigest, requestDigest, inputStart: native.turns.length - segments.length, inputEnd: native.turns.length,
         context, cwd, receipt: cleanAppText(input.receipt, 500), extractRequested,
         directNoteId: intent === 'capture' && wantsArchive ? cleanAppText(input.directNoteId, 160) : undefined,

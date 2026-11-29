@@ -58,8 +58,9 @@ export function startBackend(workspace: Workspace, opts: {
   crashAfterEffect?: string;
   crashBeforeNotification?: string;
   durable?: boolean;
+  timeZone?: string;
 } = {}) {
-  const env = testEnv(workspace, opts.endpoint);
+  const env = { ...testEnv(workspace, opts.endpoint), ...(opts.timeZone && { TZ: opts.timeZone }) };
   const child = fork(fixture, [workspace.root, opts.crashAfterEffect ?? '', opts.crashBeforeNotification ?? '', opts.durable ? 'durable' : ''], {
     cwd: workspace.home, env, execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
   });

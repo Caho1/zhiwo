@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import {
   LlmNotConfiguredError, Vault, appExtractionAllowed, appExtractionOperationId, appExtractionPlanDirectory, appExtractionPlanPath,
-  applyPreparedExtraction, atomicWrite, cancelPreparedExtraction, checkExtractionModelRecords, completeJSON, deliver,
+  applyPreparedExtraction, atomicWrite, cancelPreparedExtraction, checkExtractionModelRecords, completeJSON, deliver, deviceTimeZone,
   isLlmConfigured, isLlmLocal, isLocalEndpoint,
   isPreparedExtraction, modelEnvironmentForVault, permissionsOf, policyCoversSpace, prepareExtraction, preparedExtractionOutcomes,
   recordDigest, redact, renderForExtraction, statePath, tryLock,
@@ -36,7 +36,7 @@ interface Manifest {
   checkpoints: Checkpoint[];
 }
 
-const ARCHIVE_VERSION = 'app-turn-v1';
+const ARCHIVE_VERSION = 'app-turn-v2';
 const LOCK_RETRY_MS = 1_000;
 const WORKER_RETRY_MS = 3_000;
 const RETRY_DELAYS_MS = [1_000, 5_000];
@@ -258,6 +258,7 @@ function optionsFor(turn: AppTurn, policy: ClientPolicy): ExtractOptions & { own
     source: 'agent:app',
     sourceRef: turn.sourceRef,
     referenceDate: observedAt,
+    timeZone: turn.timeZone ?? deviceTimeZone(),
     observedAt,
     history: true,
     policy,
@@ -517,6 +518,7 @@ export class ChatArchiveWorker {
     const { text } = renderForExtraction(messages);
     const plan = await prepareExtraction(vault, text, {
       ...optionsFor(turn, policy),
+      singleUserCapture: turn.intent === 'capture' && turn.segments.length === 1 && turn.segments[0]?.role === 'user',
       operationId,
       guide: redact(vault.readGuide(turn.space)).text,
       llm: (prompt, opts) => abortable(completeJSON(prompt, { ...opts, env, signal, fetchImpl: guardedFetch, protectInput: true }), signal),

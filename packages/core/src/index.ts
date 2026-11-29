@@ -6,6 +6,7 @@
  */
 export { DEFAULT_BACKFILL_DAYS, planBackfill, runBackfill } from './backfill.js';
 export type * from './backfill.js';
+export { deviceTimeZone } from './calendar.js';
 export { captureEvent, drainCaptureQueue, enqueueCapture, failedCaptures, isCaptureClient, pendingCaptures, spaceForCwd } from './capture.js';
 export type * from './capture.js';
 export { compileContext, compileMe, compileSession } from './compile.js';

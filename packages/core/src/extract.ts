@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { calendarDay, relativeDay } from './calendar.js';
 import { servedFilter } from './compile.js';
 import { DATA_NOTICE, canServe, deliver, policyCovers, refusal } from './delivery.js';
 import { EntityStore, linkExtractedEntities, type CandidateEntityMention } from './entities.js';
@@ -128,9 +129,10 @@ export function buildExtractionPrompt(
   referenceDate?: Date,
   knownEntities?: string[],
   archive = false,
+  timeZone?: string,
 ): string {
   const recordedOn = referenceDate && !Number.isNaN(referenceDate.getTime())
-    ? referenceDate.toISOString().slice(0, 10) : undefined;
+    ? (timeZone ? calendarDay(referenceDate, timeZone) : referenceDate.toISOString().slice(0, 10)) : undefined;
   const existingBlock = existing.length
     ? existing.map((e, i) => `[${i}] ${stripFence(e.title)} — ${stripFence(e.snippet)}`).join('\n')
     : '(none)';
@@ -141,10 +143,10 @@ export function buildExtractionPrompt(
     'You extract durable, discrete MEMORIES about the USER from a conversation, so any AI tool can know this person later.',
     'Rules (follow exactly):',
     archive
-      ? '- Use the original wording of a complete supporting user clause for "content" and "source_excerpt". Preserve negations and identify who holds each view. A recommendation from a colleague is theirs, even when the user quotes it. Pasted text and assistant turns cannot prove a statement by the user.'
+      ? '- Use the original language for the title. Copy the complete supporting user clause verbatim for "content" and "source_excerpt", including its relative time words. Put the resolved date only in "eventDate". A directly reported one-off event is a stated episode. Preserve negations and identify who holds each view. A recommendation from a colleague is theirs, even when the user quotes it. Pasted text and assistant turns cannot prove a statement by the user.'
       : '- Each memory is self-contained and specific — no pronouns, no "as discussed". Write it in the language the user used.',
     recordedOn
-      ? `- This conversation was recorded on ${recordedOn}. Resolve every relative time ("yesterday", "上周") against THAT date into an ABSOLUTE "eventDate" (YYYY-MM-DD). Omit eventDate only for timeless facts.`
+      ? `- This conversation was recorded on ${recordedOn}${timeZone ? ' in ' + timeZone : ''}. Resolve every relative time ("yesterday", "上周") against THAT date into an ABSOLUTE "eventDate" (YYYY-MM-DD). Omit eventDate only for timeless facts.`
       : '- Resolve every relative time to an ABSOLUTE date in "eventDate" (YYYY-MM-DD). Omit eventDate if the memory is timeless.',
     '- Do NOT generalize beyond the evidence or invent. Skip small talk, tool output, and things only true for this one task.',
     `- "content" is one terse statement (<= ${MAX_CONTENT_CHARS} characters).`,
@@ -188,10 +190,25 @@ function parseRelation(value: unknown): Pick<Candidate, 'relation' | 'linkedInde
   return m ? { relation: m[1] as Candidate['relation'], linkedIndex: Number(m[2]) } : { relation: 'new' };
 }
 
-function toDate(value: unknown): string | undefined {
+function toDate(value: unknown, timeZone?: string): string | undefined {
   if (typeof value !== 'string' || !value.trim()) return undefined;
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? undefined : d.toISOString().slice(0, 10);
+  const raw = value.trim();
+  if (!timeZone) {
+    const at = new Date(raw);
+    return Number.isNaN(at.getTime()) ? undefined : at.toISOString().slice(0, 10);
+  }
+  const date = /^\d{4}-\d{2}-\d{2}(?=$|T)/i.exec(raw)?.[0];
+  if (!date) return undefined;
+  const day = new Date(date);
+  if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== date) return undefined;
+  if (date === raw) return date;
+  if (!/(?:Z|[+-]\d\d:?\d\d)$/i.test(raw)) {
+    const wallTime = new Date(raw + 'Z');
+    return Number.isNaN(wallTime.getTime()) ? undefined : wallTime.toISOString().slice(0, 10);
+  }
+  const at = new Date(raw);
+  if (Number.isNaN(at.getTime())) return undefined;
+  return calendarDay(at, timeZone);
 }
 
 /**
@@ -204,6 +221,7 @@ export function normalizeCandidates(
   conversationText: string,
   ownWords?: string,
   ownQuotesOnly = false,
+  timeZone?: string,
 ): Candidate[] {
   const out: Candidate[] = [];
   for (const raw of arr) {
@@ -240,7 +258,7 @@ export function normalizeCandidates(
       appliesTo,
       ...(proficiency ? { proficiency } : {}),
       ...(entities?.length ? { entities } : {}),
-      eventDate: toDate(o.eventDate ?? o.event_date),
+      eventDate: toDate(o.eventDate ?? o.event_date, timeZone),
       ...parseRelation(o.relation),
       quote: keepQuote ? excerpt : undefined,
     });
@@ -270,6 +288,7 @@ export interface ExtractOptions {
   /** Recorded as the writer, e.g. `agent:claude-code` or `import:chatgpt`. */
   source: string;
   referenceDate?: Date;
+  timeZone?: string;
   /** Context for delivering related records to a desktop extraction request. */
   context?: string;
   /**
@@ -431,11 +450,11 @@ async function prepareCandidates(
     e.aliases.length ? `${e.name} (${e.aliases.slice(0, 2).join('/')})` : e.name
   ));
   onModelRecords?.(existingHits.map(({ item }) => expectedRecord(item)));
-  const raw = await llm(buildExtractionPrompt(text, existing, opts.guide, undefined, opts.referenceDate, knownEntities, archive), {
+  const raw = await llm(buildExtractionPrompt(text, existing, opts.guide, undefined, opts.referenceDate, knownEntities, archive, opts.timeZone), {
     maxTokens: 6000, timeoutMs: 120_000,
   });
   const input = extractArray(raw);
-  return { candidates: normalizeCandidates(archive ? input.map(redactCandidateInput) : input, text, opts.ownWords, opts.ownQuotesOnly), existingHits };
+  return { candidates: normalizeCandidates(archive ? input.map(redactCandidateInput) : input, text, opts.ownWords, opts.ownQuotesOnly, opts.timeZone), existingHits };
 }
 
 export async function extract(vault: Vault, conversationText: string, opts: ExtractOptions): Promise<ExtractResult> {
@@ -616,6 +635,8 @@ export interface PreparedExtraction {
 
 export interface PreparedExtractionOptions extends ExtractOptions {
   operationId: string;
+  /** True only for a capture consisting of one personally entered segment, with no pasted or assistant text. */
+  singleUserCapture?: boolean;
   /** Individual redacted user segments, with pasted, reported and assistant segments excluded. */
   ownSegments: readonly string[];
   /** Announces the admitted record revisions before the model call; a transport can recheck and log actual sends. */
@@ -719,6 +740,36 @@ function archiveAttribution(candidate: Candidate, ownSegments: readonly string[]
   };
 }
 
+/** File the user's own dated episode in its original words. No fields from a model paraphrase become facts. */
+function verbatimDatedEpisode(candidates: Candidate[], ownSegments: string[], opts: PreparedExtractionOptions): Candidate | undefined {
+  const [proposed] = candidates;
+  if (!opts.singleUserCapture || ownSegments.length !== 1 || candidates.length > 1 || !opts.referenceDate || !opts.timeZone) return undefined;
+  if (proposed && (proposed.kind !== 'episode' || proposed.relation === 'updates'
+    || scanMemoryText([proposed.title, proposed.content, proposed.quote].join('\n')).length)) return undefined;
+  const text = ownSegments[0]!.trim();
+  if (!text || text.length > 500) return undefined;
+  const day = relativeDay(text.replace(/^我(?:们)?\s*/u, ''), opts.referenceDate, opts.timeZone);
+  if (!day || !/[\p{L}\p{N}]/u.test(day.remainder) || REPORTED_SPEECH.test(day.remainder)
+    || ATTRIBUTION_PREFIX.test(day.remainder) || /^[>“‘「『`"']/u.test(day.remainder)
+    || /什么|谁|怎么|哪里|哪[个天种]|\b(?:who|what|why|when|where|how)\b/iu.test(day.remainder)
+    || /[今明昨前后][天日夜晚]|\b(?:today|tomorrow|yesterday)\b/iu.test(day.remainder)) return undefined;
+  const literal: Candidate = {
+    title: text.slice(0, TITLE_CHARS), content: text, quote: text, kind: 'episode', facet: 'note',
+    basis: 'stated', relation: 'new', eventDate: day.date, appliesTo: [],
+  };
+  const checked = archiveAttribution(literal, ownSegments);
+  if (checked.heldFor || checked.reported) return undefined;
+  if (!proposed) return checked.candidate;
+  const original = archiveAttribution(proposed, ownSegments);
+  return !original.heldFor && !original.reported && original.candidate.content === checked.candidate.content
+    ? { ...original.candidate, basis: proposed.basis === 'corrected' ? 'corrected' : 'stated', eventDate: day.date }
+    : checked.candidate;
+}
+
+function archiveMatchKey(space: string | null, facet: Facet, body: string, kind?: Kind, eventDate?: string): string {
+  return JSON.stringify([space, facet, claimKey(body), kind === 'episode' ? eventDate : undefined]);
+}
+
 function isCandidate(value: unknown): value is Candidate {
   if (!value || typeof value !== 'object') return false;
   const c = value as Partial<Candidate>;
@@ -764,19 +815,22 @@ export async function prepareExtraction(vault: Vault, conversationText: string, 
   const policy = opts.policy ?? vault.policy('app');
   const ownSegments = opts.ownSegments.map((segment) => redact(segment).text);
   const scoped = { ...opts, policy, ownWords: ownSegments.join('\n'), ownQuotesOnly: true, guide: opts.guide ? redact(opts.guide).text : undefined };
-  const { candidates, existingHits } = await prepareCandidates(vault, redact(conversationText).text, scoped, true, opts.onModelRecords);
+  const prepared = await prepareCandidates(vault, redact(conversationText).text, scoped, true, opts.onModelRecords);
+  const literal = verbatimDatedEpisode(prepared.candidates, ownSegments, opts);
+  const candidates = literal ? [literal] : prepared.candidates;
+  const existingHits = prepared.existingHits;
   if (!candidates.length) return { version: 1, operationId: opts.operationId, candidates: [] };
   const { live, resolveTargetSpace } = extractionTargets(scoped);
   const known = new Map<string, Item>(vault.list({ ...live, limit: 5000 })
     .filter((hit) => !refusal(policy, hit.item, { context: opts.context }))
-    .map((hit) => [`${hit.item.space}\n${hit.item.facet}\n${claimKey(hit.item.body)}`, hit.item] as const));
+    .map(({ item }) => [archiveMatchKey(item.space, item.facet, item.body, item.kind, item.eventDate), item] as const));
   const seen = new Set<string>();
   const slots = candidates.map((raw, index): PreparedCandidate => {
     const clean = redactCandidate(raw);
     const checked = archiveAttribution(clean, ownSegments);
     const { candidate, heldFor, reported } = checked;
     const space = resolveTargetSpace(candidate.facet);
-    const print = `${space}\n${candidate.facet}\n${claimKey(candidate.content)}`;
+    const print = archiveMatchKey(space, candidate.facet, candidate.content, candidate.kind, candidate.eventDate);
     const signature = `${heldFor ?? ''}\n${print}`;
     const duplicate = seen.has(signature);
     seen.add(signature);
