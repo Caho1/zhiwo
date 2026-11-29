@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
-  chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync,
+  existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -152,19 +152,32 @@ function protectSecrets(root: string): void {
   } catch { /* read-only vault: nothing to protect against */ }
 }
 
-/**
- * Load `KEY=value` lines from the vault's `.zhiwo/.env` into the environment,
- * without overriding variables that are already set. AI tools launched from a
- * GUI do not inherit the shell's environment, so keys need a home on disk.
- */
+// Legacy single-vault callers read process.env. Remember the inherited value so
+// a desktop worker can distinguish a shell setting from a previous vault's mirror.
+const mirroredModelVars = new Map<string, { inherited?: string; mirrored?: string }>();
+
+function isModelVar(key: string): boolean {
+  return key.startsWith('ZHIWO_LLM_') || key.startsWith('ZHIWO_EMBED_')
+    || key === 'OPENAI_API_KEY' || key === 'ANTHROPIC_API_KEY' || key === 'GEMINI_API_KEY';
+}
+
+function mirrorEnv(key: string, value: string | undefined): void {
+  if (isModelVar(key)) {
+    const previous = mirroredModelVars.get(key);
+    const current = process.env[key];
+    const inherited = previous && previous.mirrored === current ? previous.inherited : current;
+    mirroredModelVars.set(key, { inherited, mirrored: value });
+  }
+  if (value === undefined) delete process.env[key];
+  else process.env[key] = value;
+}
+
+/** Load an ordinary single-vault process without replacing its environment overrides. */
 export function loadEnvFile(file: string): void {
-  let text: string;
-  try { text = readFileSync(file, 'utf8'); } catch { return; }
-  for (const line of text.split('\n')) {
-    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
-    if (!m || line.trim().startsWith('#')) continue;
-    const value = m[2]!.replace(/^(['"])(.*)\1$/, '$2');
-    if (process.env[m[1]!] === undefined) process.env[m[1]!] = value;
+  let entries: Map<string, string>;
+  try { entries = parseEnvEntries(file); } catch { return; }
+  for (const [key, value] of entries) {
+    if (process.env[key] === undefined) mirrorEnv(key, value);
   }
 }
 
@@ -175,17 +188,34 @@ export function parseEnvEntries(file: string): Map<string, string> {
   for (const raw of readFileSync(file, 'utf8').split(/\r?\n/)) {
     const line = raw.trim();
     if (!line || line.startsWith('#')) continue;
-    const eq = line.indexOf('=');
-    if (eq <= 0) continue;
-    const k = line.slice(0, eq).trim();
-    const v = line.slice(eq + 1).trim().replace(/^(['"])(.*)\1$/, '$2');
-    out.set(k, v);
+    const m = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
+    if (m) out.set(m[1]!, m[2]!.replace(/^(['"])(.*)\1$/, '$2'));
   }
   return out;
 }
 
+/** Isolated model configuration for one operation. Shell overrides still take precedence. */
+export function modelEnvironmentForVault(root: string, inherited = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of parseEnvEntries(statePath(root, '.env'))) {
+    if (isModelVar(key)) env[key] = value;
+  }
+  for (const key of new Set([...Object.keys(inherited), ...mirroredModelVars.keys()])) {
+    if (!isModelVar(key)) continue;
+    const mirror = inherited === process.env ? mirroredModelVars.get(key) : undefined;
+    const value = mirror && inherited[key] === mirror.mirrored ? mirror.inherited : inherited[key];
+    if (value !== undefined) env[key] = value;
+  }
+  return env;
+}
+
 /** Update selected keys in `.zhiwo/.env` and mirror them into `process.env`. Empty string removes the key. */
 export function updateEnvFile(root: string, updates: Record<string, string | undefined>): void {
+  withFileLock(writeLockPath(root), () => writeEnvFile(root, updates));
+  for (const [key, value] of Object.entries(updates)) mirrorEnv(key, value || undefined);
+}
+
+function writeEnvFile(root: string, updates: Record<string, string | undefined>): void {
   const file = statePath(root, '.env');
   const existingLines = existsSync(file) ? readFileSync(file, 'utf8').split(/\r?\n/) : [];
   const handled = new Set<string>();
@@ -195,15 +225,12 @@ export function updateEnvFile(root: string, updates: Record<string, string | und
     const line = raw.trim();
     const eq = !line || line.startsWith('#') ? -1 : line.indexOf('=');
     if (eq > 0) {
-      const key = line.slice(0, eq).trim();
+      const key = line.slice(0, eq).trim().replace(/^export\s+/, '');
       if (Object.hasOwn(updates, key)) {
         handled.add(key);
         const val = updates[key];
         if (val !== undefined && val !== '') {
           out.push(`${key}=${val}`);
-          process.env[key] = val;
-        } else {
-          delete process.env[key];
         }
         continue;
       }
@@ -215,16 +242,11 @@ export function updateEnvFile(root: string, updates: Record<string, string | und
     if (handled.has(key)) continue;
     if (val !== undefined && val !== '') {
       out.push(`${key}=${val}`);
-      process.env[key] = val;
-    } else {
-      delete process.env[key];
     }
   }
 
   while (out.length && !out[out.length - 1]!.trim()) out.pop();
-  mkdirSync(statePath(root), { recursive: true });
-  writeFileSync(file, `${out.join('\n')}${out.length ? '\n' : ''}`, { mode: 0o600 });
-  try { chmodSync(file, 0o600); } catch { /* Windows / permissive FS */ }
+  atomicWrite(file, `${out.join('\n')}${out.length ? '\n' : ''}`, 0o600);
 }
 
 /** Guard-flagged clashes with this many look-alikes at once read as a series, not a contradiction. */

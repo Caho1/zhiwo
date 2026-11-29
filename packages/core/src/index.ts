@@ -48,7 +48,10 @@ export { dshTranscriptFile, dshTranscriptsPath, statePath } from './layout.js';
 export type * from './lib/contradictionGuards.js';
 export { embedConfigFromEnv, embedderFromEnv } from './lib/embedClient.js';
 export type * from './lib/embedClient.js';
-export { LLM_CONFIG, LlmNotConfiguredError, completeJSON, isLlmConfigured, isLlmLocal, streamChat } from './lib/llmClient.js';
+export {
+  LLM_CONFIG, LlmNotConfiguredError, completeJSON, isLlmConfigured, isLlmLocal,
+  llmChatRequestFromEnv, llmConfigForEnv, modelOutputSanitizer, streamChat, stripModelThinking,
+} from './lib/llmClient.js';
 export type * from './lib/llmClient.js';
 export { sanitizeQuery } from './lib/querySanitizer.js';
 export type * from './lib/querySanitizer.js';
@@ -81,7 +84,7 @@ export { TRANSCRIPT_CLIENTS } from './transcripts.js';
 export type * from './transcripts.js';
 export { BASES, FACETS, KINDS, PROFICIENCIES, SELF_FACETS, VISIBILITIES, isBasis, isFacet, isKind, isProficiency, isValidSpace } from './types.js';
 export type * from './types.js';
-export { Vault, defaultHome, loadEnvFile, parseEnvEntries, updateEnvFile } from './vault.js';
+export { Vault, defaultHome, loadEnvFile, modelEnvironmentForVault, parseEnvEntries, updateEnvFile } from './vault.js';
 export type * from './vault.js';
 export { acceptVoiceSamples, analyzeVoice, compileWriteLikeMe, listVoiceContexts, writeVoiceCard, writeVoicePage } from './voice.js';
 export type * from './voice.js';

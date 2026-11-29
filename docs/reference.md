@@ -358,7 +358,7 @@ token 估算：每个窗口的输入按「对话内容 + 约 1400 的提示词�
 | `ZHIWO_LLM_PROVIDER` | `anthropic`、`gemini`，或 `openai`（任何 OpenAI 兼容的 `/chat/completions`）。不填时按已有的 key 推断 |
 | `ZHIWO_LLM_API_KEY` | 不填时回退到 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` |
 | `ZHIWO_LLM_MODEL` | 不填用该厂商的一个默认小模型 |
-| `ZHIWO_LLM_BASE_URL` | 兼容接口或本地服务的地址。本机地址不需要 key |
+| `ZHIWO_LLM_BASE_URL` | 兼容接口或本地服务的地址。OpenAI 兼容的本机接口可省略 key。本机模型请求禁用 HTTP 重定向 |
 | `ZHIWO_LLM_NO_JSON_MODE=1` | 接口不支持 `response_format` 时设置 |
 | `ZHIWO_LLM_MAX_TOKENS` | 输出额度的下限。推理模型先思考再回答，思考也占额度；输出被截断时会自动加倍重试一次，仍不够就调大它 |
 | `ZHIWO_LLM_EXTRA_BODY` | 一段 JSON，原样合并进请求体。用来传各家自己的参数，例如 `{"reasoning_effort":"low"}` |

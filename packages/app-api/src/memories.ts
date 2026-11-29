@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import {
   BASES, FACETS, KINDS, PROFICIENCIES, SELF_FACETS, SkillStore, EntityStore, VISIBILITIES,
   acceptVoiceSamples, analyzeVoice, compileJournalDay, compileSessionOrPack, consolidateEntities, defaultSpaceFor,
-  embedderFromEnv, entityPage, listJournalDays, listVoiceContexts, parseAsOf, readProposedNow, readReceipts, recall, recallAsOf,
+  embedderFromEnv, entityPage, listJournalDays, listVoiceContexts, modelEnvironmentForVault, parseAsOf, readProposedNow, readReceipts, recall, recallAsOf,
   resolveProject, statePath, suggestEntities, timeline, writeEntityPage, writeJournalViews, writeVoiceCard, writeVoicePage,
   type Basis, type EntityKind, type Facet, type Item, type Kind, type Proficiency, type Status, type Visibility,
   type VoiceSample,
@@ -45,7 +45,7 @@ export async function queryMemories(hooks: AppRuntimeHooks, input: MemoryQueryIn
       if (!asOf) throw new Error('历史日期格式应为 YYYY-MM-DD');
       if (q) {
         const res = await recallAsOf(vault, policy, q, asOf, {
-          spaces, facets, context: input.context, limit, receipt: false, embedder: embedderFromEnv(),
+          spaces, facets, context: input.context, limit, receipt: false, embedder: embedderFromEnv(modelEnvironmentForVault(vault.root), hooks.fetchImpl),
         });
         return { items: res.items, degraded: res.degraded, asOf: asOf.toISOString(), pins: vault.config().contextPacks?.pins ?? {} };
       }
@@ -64,7 +64,7 @@ export async function queryMemories(hooks: AppRuntimeHooks, input: MemoryQueryIn
 
     if (q) {
       const res = await recall(vault, policy, q, {
-        spaces, facets, context: input.context, limit, receipt: false, embedder: embedderFromEnv(),
+        spaces, facets, context: input.context, limit, receipt: false, embedder: embedderFromEnv(modelEnvironmentForVault(vault.root), hooks.fetchImpl),
       });
       return { items: res.items, degraded: res.degraded, pins: vault.config().contextPacks?.pins ?? {} };
     }
