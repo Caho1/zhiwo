@@ -16,6 +16,15 @@ export function parseFrontmatter(text: string): { data: Record<string, unknown>;
   return { data: data && typeof data === 'object' ? data as Record<string, unknown> : {}, body: m[2] ?? '' };
 }
 
+/** Keep the record's body and custom fields when removing local recovery metadata. */
+export function stripRecordOperations(text: string): string {
+  const match = FM.exec(text);
+  if (!match) return text;
+  const doc = YAML.parseDocument(match[1]!);
+  if (doc.errors.length || !doc.delete('record_operations')) return text;
+  return `---\n${doc.toString().trimEnd()}\n---\n${match[2] ?? ''}`;
+}
+
 const str = (v: unknown): string | undefined => {
   if (v instanceof Date) return v.toISOString();
   return typeof v === 'string' && v.trim() ? v.trim() : undefined;

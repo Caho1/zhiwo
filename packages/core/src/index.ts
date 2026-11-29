@@ -83,7 +83,7 @@ export { appExtractionAllowed, renderForExtraction } from './sources.js';
 export type * from './sources.js';
 export { openDatabase } from './sqlite.js';
 export type * from './sqlite.js';
-export { applySyncBundle, collectSyncBundle, syncWithRemote } from './sync.js';
+export { APP_TURN_SYNC_CURSOR, APP_TURN_SYNC_HEADER, applySyncBundle, collectSyncBundle, syncWithRemote } from './sync.js';
 export type * from './sync.js';
 export { READ_TOOLS, parseAsOf, readReceipts, readsByClient, recallAsOf, searchSources, timeline, whenOf } from './time.js';
 export type * from './time.js';

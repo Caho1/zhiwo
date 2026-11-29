@@ -531,6 +531,8 @@ token 估算：每个窗口的输入按「对话内容 + 约 1400 的提示词�
 | `/.well-known/oauth-authorization-server` | 授权服务器元数据（RFC 8414） |
 | `/oauth/register` `/oauth/authorize` `/oauth/token` `/oauth/revoke` | 动态客户端注册、授权页、换取和刷新 token、吊销 |
 
+桌面来源同步沿用现有授权。响应头 `x-zhiwo-app-turn-sources: 1` 宣告支持逐轮来源。拉取方用查询参数 `app_turn_since` 请求 `appTurnSources`，推送方先确认对端能力。新客户端分别在 `.zhiwo/sync.json` 记录 `lastAppTurnPull`、`lastAppTurnPush`。旧端仍可交换普通来源，暂缓的桌面来源可在升级后补传。对端只得到允许同步的转录与归属标记，本机运行状态、认证材料和记录的恢复操作键均留在原资料库。
+
 **谁能拿到 token。** 两种：`zhiwo token create <客户端名>` 手动创建（不过期，给个人 agent、脚本、别的机器）；或者网页端走 OAuth。授权页要输入 `zhiwo serve` 启动时打印的批准码，同一个客户端 10 分钟内错 5 次就暂停这个客户端，单个来源 IP 10 分钟内错 25 次也会暂停该 IP（不全局锁定其他正常用户），暂停会记进活动日志。知道地址的人可以注册客户端，但拿不到 token。
 
 **OAuth 的细节。** 只支持授权码 + PKCE（S256），公开客户端（无密钥）；支持动态注册和客户端 ID 元数据文档（`client_id` 是公网 `https` URL，获取前校验非内网/环回/元数据地址以防 SSRF）；授权响应带 `iss`；`resource` 参数必须指向这个服务（比较时忽略末尾斜杠，支持带路径前缀的 `--public-url`），并记在 token 上；`scope`（含空格规范化与刷新轮换持久化）一并记在 token 上。访问 token 一小时，刷新 token 30 天且每次使用都轮换，同一个刷新 token 用第二次会吊销这次授权的全部 token。只存哈希。
