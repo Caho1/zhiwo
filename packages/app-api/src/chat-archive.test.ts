@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { Vault, readReceipts, statePath, updateEnvFile, type AppTurn } from '@zhiwo/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatArchiveWorker, retryChatExtraction, type ChatArchiveUpdate } from './chat-archive.js';
+import { createAppApi } from './index.js';
 
 let root: string;
 const workers: ChatArchiveWorker[] = [];
@@ -79,6 +80,56 @@ function askUsingMemory() {
 }
 
 describe('desktop archive worker', () => {
+  it('recalls a quoted paraphrase of a capture and holds both long-term generalizations for confirmation', async () => {
+    model();
+    vi.stubEnv('ZHIWO_EMBED_OFF', '1');
+    const input = 'codex 很蠢';
+    const opinion = {
+      title: '用户认为 codex 很蠢',
+      content: '用户直接表达了对工具 codex 的负面评价：认为它很蠢。',
+      facet: 'thinking', kind: 'fact', basis: 'stated', relation: 'new', source_excerpt: input,
+    };
+    const inferredThinking = {
+      ...opinion, title: '用户习惯从单次失误评价工具', content: '用户一贯会根据 codex 的一次失误否定整个工具。',
+      kind: 'trait', basis: 'inferred',
+    };
+    const overstatedPreference = {
+      ...opinion, title: '用户长期拒绝 AI 编程助手', content: '用户认为 codex 很蠢，并且长期拒绝使用任何 AI 编程助手。',
+      facet: 'fact',
+    };
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => completion([opinion, inferredThinking, overstatedPreference]));
+    const api = createAppApi({ vaultRoot: () => root, fetchImpl: fetch });
+    const turn = { conversationId: 'capture-opinion', turnId: 'opinion' };
+
+    expect(await api.submitAppTurn({ ...turn, intent: 'capture', parts: [{ kind: 'typed', text: input }] })).toMatchObject({
+      input, extraction: 'pending', savedCards: [], hypothesisCards: [],
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    worker(fetch);
+
+    const archived = await vi.waitFor(async () => {
+      const current = await api.getAppTurn(turn);
+      expect(current?.extraction).toBe('done');
+      return current!;
+    });
+    expect(archived.savedCards).toMatchObject([{
+      title: opinion.title, body: opinion.content, status: 'active', basis: 'stated',
+      evidence: [{ ref: `source:app:${turn.conversationId}`, quote: input }],
+    }]);
+    expect(archived.hypothesisCards).toHaveLength(2);
+    expect(archived.hypothesisCards).toEqual(expect.arrayContaining([
+      expect.objectContaining({ body: inferredThinking.content, status: 'hypothesis', basis: 'inferred' }),
+      expect.objectContaining({ body: overstatedPreference.content, status: 'hypothesis', basis: 'inferred' }),
+    ]));
+
+    const lookup = await api.submitAppTurn({
+      conversationId: turn.conversationId, turnId: 'opinion-lookup', intent: 'lookup',
+      parts: [{ kind: 'typed', text: '? codex' }],
+    });
+    expect(lookup.usedMemories.map((memory) => memory.id)).toEqual(archived.savedCards.map((memory) => memory.id));
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('requires a loopback model for local-only turns and keeps untrusted writes held on retry', async () => {
     model('https://remote-model.example/v1');
     const turn = accept('restricted-chat', 'secure-turn', true);

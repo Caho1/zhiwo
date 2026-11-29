@@ -250,6 +250,105 @@ describe('desktop extraction plans', () => {
     ...archive, operationId, ownSegments: [text], llm,
   });
   const apply = (plan: PreparedExtraction, text: string) => applyPreparedExtraction(vault, plan, { ...archive, ownSegments: [text] });
+
+  it('keeps an explicitly stated preference with its own quote, including a comma and a renderer label', async () => {
+    const text = '我习惯用纸画草图，平时也这样做。';
+    const body = '用户平时偏好在纸上画草图。';
+    const plan = await prepare('declared-habit', text, llmReturning([
+      { ...candidate(body, `用户：${text}`), title: '偏好纸笔草图', kind: 'trait' },
+    ]));
+    const record = apply(plan, text).outcomes[0]!.item!;
+    expect(record).toMatchObject({ title: '偏好纸笔草图', body, kind: 'trait', basis: 'stated', status: 'active' });
+    expect(record.evidence[0]?.quote).toBe(text);
+  });
+
+  it('saves the declared preference when a paraphrase adds an alternative the user never rejected', async () => {
+    const text = '我长期偏好用纸笔画草图';
+    const summary = '用户长期偏好用纸笔画草图，而不是用数字工具。';
+    const plan = await prepare('extra-alternative', text, llmReturning([{ ...candidate(summary, text), kind: 'trait' }]));
+    expect(apply(plan, text).outcomes[0]?.item).toMatchObject({
+      body: text, title: text, kind: 'trait', basis: 'stated', status: 'active', evidence: [{ quote: text }],
+    });
+  });
+
+  it('keeps a single literal judgment as a fact even if the model calls it a trait', async () => {
+    const text = 'codex 很蠢';
+    const plan = await prepare('one-judgment', text, llmReturning([{
+      ...candidate(text, text), title: '用户一向排斥 AI 工具', kind: 'trait', facet: 'thinking',
+    }]));
+    expect(apply(plan, text).outcomes[0]?.item).toMatchObject({ title: text, body: text, kind: 'fact', status: 'active' });
+  });
+
+  it.each([
+    ['我不喜欢喝咖啡', '用户爱喝咖啡'],
+    ['这本书花了 35 元', '这本书的价格是 53 元'],
+    ['codex 很蠢', '用户认为 Codex 很聪明'],
+  ])('remembers the words the user actually wrote when the model changes the assertion in “%s”', async (text, summary) => {
+    const plan = await prepare('changed-claim', text, llmReturning([{ ...candidate(summary, text), facet: 'fact' }]));
+    expect(apply(plan, text).outcomes[0]?.item).toMatchObject({ body: text, status: 'active', evidence: [{ quote: text }] });
+  });
+
+  it('does not accept a generalization without a subject even when the model labels it a factual decision', async () => {
+    const text = 'codex 很蠢';
+    const plan = await prepare('implicit-subject', text, llmReturning([{
+      ...candidate('长期拒用所有 AI 编程助手', text), facet: 'decision', kind: 'fact',
+    }]));
+    expect(apply(plan, text).outcomes[0]?.item).toMatchObject({ status: 'hypothesis', kind: 'trait', basis: 'inferred' });
+  });
+
+  it('keeps real quotes separate from display labels, pasted claims and assistant text', async () => {
+    const user = '我今天喝茶';
+    const other = '我一直偏好冰咖啡';
+    const transcript = `用户：${user}\n\n用户粘贴的内容（不是用户自己的话）：用户：${other}\n\n助手：${other}`;
+    const plan = await prepareExtraction(vault, transcript, {
+      ...archive, operationId: 'role-label', ownSegments: [user],
+      llm: llmReturning([candidate('用户偏好冰咖啡', `用户：${other}`)]),
+    });
+    expect(apply(plan, user).outcomes[0]?.item).toMatchObject({ status: 'hypothesis', heldFor: 'attribution:unverified' });
+  });
+
+  it.each([
+    ['同事说：“codex 很蠢”', 'codex 很蠢', '用户认为 codex 很蠢'],
+    ['小陈说 codex 很蠢', 'codex 很蠢', '用户认为 codex 很蠢'],
+    ['我不喜欢喝咖啡', '喜欢喝咖啡', '用户喜欢喝咖啡'],
+    ['我不喜欢喝咖啡', '我不喜欢喝咖啡', '用户喜欢喝咖啡'],
+    ['今天去散步。稍后喝茶。', '。', '用户喜欢喝茶'],
+    ['如果发布延期，我就改用纸笔', '我就改用纸笔', '用户改用纸笔'],
+    ['我用纸笔，你也用纸笔吗？', '我用纸笔，你也用纸笔吗？', '用户和对方都用纸笔'],
+  ])('does not turn the qualified quote in “%s” into the user’s statement', async (text, quote, body) => {
+    const plan = await prepare('qualified', text, llmReturning([candidate(body, quote)]));
+    expect(apply(plan, text).outcomes[0]?.item).toMatchObject({ status: 'hypothesis', heldFor: 'attribution:unverified' });
+  });
+
+  it('uses the saved attribution rule when resuming an earlier plan', async () => {
+    const text = 'codex 很蠢';
+    const body = '用户认为 Codex 的表现很差。';
+    const llm = llmReturning([{ ...candidate(body, text), facet: 'thinking' }]);
+    const before = { ...await prepare('previous-release', text, llm), version: 1 as const };
+    expect(isPreparedExtraction(before)).toBe(true);
+    expect(apply(before, text).outcomes[0]?.item).toMatchObject({ heldFor: 'attribution:unverified', status: 'hypothesis' });
+    const current = await prepare('current-release', text, llm);
+    const result = apply(current, text).outcomes[0]!;
+    expect(result.item).toMatchObject({ body, basis: 'stated', status: 'active', evidence: [{ quote: text }] });
+    expect(apply(current, text).outcomes[0]).toMatchObject({ recordId: result.recordId, revision: result.revision });
+  });
+
+  it('reinforces an existing paraphrase when the new source attests its original words', async () => {
+    const text = '这个界面用起来很顺手';
+    const body = '用户对这个界面的使用体验评价很好。';
+    const llm = llmReturning([{ ...candidate(body, text), facet: 'thinking' }]);
+    const first = apply(await prepare('first-opinion', text, llm), text).outcomes[0]!.item!;
+    const repeat = await prepare('later-opinion', text, llm);
+    const second = applyPreparedExtraction(vault, repeat, {
+      ...archive, ownSegments: [text], sourceRef: 'source:app:conversation-b',
+    }).outcomes[0]!;
+    expect(second).toMatchObject({ action: 'reinforced', recordId: first.id });
+    expect(second.item!.evidence.map((e) => e.quote)).toEqual([text, text]);
+    const edited = vault.updateItem(first.id, { body: '用户对这个界面的使用体验评价很差。' });
+    const copied = await prepare('copied-edit', text, llmReturning([{ ...candidate(edited.body, text), facet: 'thinking' }]));
+    expect(apply(copied, text).outcomes[0]?.item).toMatchObject({ status: 'hypothesis', heldFor: 'attribution:unverified' });
+    expect(vault.get(first.id)!.item.rev).toBe(edited.rev);
+  });
   const meal = '昨晚吃了汉堡';
   const translatedMeal = {
     title: 'A hamburger dinner', content: 'The user ate a hamburger.', source_excerpt: 'ate a hamburger',
@@ -350,6 +449,12 @@ describe('desktop extraction plans', () => {
     );
     expect(vault.list({})).toHaveLength(counts);
     expect(vault.readActivity().filter((a) => a.operation)).toHaveLength(5);
+  });
+
+  it('cannot take the object from a colleague’s recommendation for a new personal fact', async () => {
+    const text = `同事推荐用平板，${paper}`;
+    const plan = await prepare('cross-speaker', text, llmReturning([{ ...candidate('用户用平板画草图', paper), facet: 'fact' }]));
+    expect(apply(plan, text).outcomes[0]?.item).toMatchObject({ status: 'hypothesis', heldFor: 'attribution:unverified' });
   });
 
   it('checks adjacent quoted speech and excludes non-user and non-deliverable material', async () => {

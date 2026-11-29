@@ -36,7 +36,7 @@ interface Manifest {
   checkpoints: Checkpoint[];
 }
 
-const ARCHIVE_VERSION = 'app-turn-v2';
+const ARCHIVE_VERSION = 'app-turn-v3';
 const LOCK_RETRY_MS = 1_000;
 const WORKER_RETRY_MS = 3_000;
 const RETRY_DELAYS_MS = [1_000, 5_000];
