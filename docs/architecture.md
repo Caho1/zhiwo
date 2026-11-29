@@ -18,6 +18,7 @@ cli ───────────────────▶ server ──�
 | `@zhiwo/core` | 记录模型、资料库、检索、交付、抽取、导入、来源层、流式对话与本机工具接入 | `src/index.ts` 按名字列出的函数、常量、类，加上全部类型 |
 | `@zhiwo/server` | 把 core 暴露给 AI：MCP（stdio 和 HTTP）、OAuth（含桌面端实时请求授权挂钩）、接入与同步 API、记录代理、本地管理控制台 | `createServer`、`serveStdio`、`startHttpServer`、`startUiServer`、`startProxy`、`AuthStore` |
 | `@zhiwo/app-api` | 无 UI 依赖的应用服务层：对话首页、治理与观测、记忆管理、连接与 Connector 向导、设置 RPC 动作分发 | `createAppApi`、`dispatchAppAction`、`AppApi`、`AppRuntimeHooks` |
+| `@zhiwo/pi-runtime` | 桌面问答使用的固定版本 Pi Durable，包含检查点、工具循环、必要类型和上游许可证 | 私有工作区包，由 app-api 按主机能力加载。模型与工具由知我提供 |
 | `@zhiwo/desktop` | Electron 桌面客户端：托管 `zhiwo serve` / `proxy` / `fs.watch` / 内网穿透、隔离 `utilityProcess` 后台任务、`contextBridge` 预加载与 React 渲染界面 | 应用入口 `dist/main/entry.js` |
 | `zhiwo`（cli） | 命令行；`connect` 复用 core 对接本机配置 | 二进制 `zhiwo` |
 | `@zhiwo/dsh-plugin` | DeepSeek Harness 的原生插件；用 core 做脱敏和读采集设置，通过子进程调用 `zhiwo` | Cordis 插件入口 |
