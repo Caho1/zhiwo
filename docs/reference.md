@@ -394,6 +394,8 @@ Pi 的读取工具可以使用已有的记录向量。需要比对时，每次�
 
 桌面在请求时读取当前资料库的模型设置。工具问答可用 OpenAI 兼容、Anthropic Messages 和 Gemini GenerateContent 接口。开启需要重放完整思考的模式时（如 DeepSeek 的思考模式和 Claude 扩展思考）会走文字问答。恢复在途工具问答时会核对模型和接口设置，同一配置可继续使用轮换后的密钥。
 
+若兼容网关随工具调用一起返回推理内容，桌面会说明该轮停止的原因。此时仍可用「? 关键词」检索记忆，也可切换到支持独立工具调用的模型继续问答。
+
 原有模型调用已实测 Cloudflare Workers AI 的 OpenAI 兼容接口（`https://api.cloudflare.com/client/v4/accounts/<账号 id>/ai/v1`），LLM 用 DeepSeek 推理模型，嵌入用 `@cf/baai/bge-m3`。桌面工具协议使用脚本端点测试。
 
 ### 向量结果的取舍

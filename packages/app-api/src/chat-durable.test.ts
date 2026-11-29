@@ -71,6 +71,21 @@ describe.skipIf(!supportsPiRuntime())('Pi handoff checkpoints', () => {
     return join(path, dirs[0]!);
   }
 
+  it('explains incompatible reasoning with a tool request and keeps its contents out of storage', async () => {
+    const { options } = fixture();
+    const hidden = 'synthetic-reasoning-for-this-test';
+    const fetchImpl = vi.fn<typeof fetch>(async () => {
+      const body = await modelToolCall().json() as { choices: { message: Record<string, unknown> }[] };
+      body.choices[0]!.message.reasoning_content = hidden;
+      return Response.json(body);
+    });
+    await expect(runDurableChat({ ...options, fetchImpl })).rejects.toThrow('模型随工具调用返回了推理内容');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+      if (entry.isFile()) expect(readFileSync(join(entry.parentPath, entry.name)).includes(hidden)).toBe(false);
+    }
+  });
+
   it('preserves an already-complete reply for handoff after model settings are removed', async () => {
     const { fetchImpl, options } = fixture();
     await expect(runDurableChat(options)).rejects.toThrow('回答已经生成');

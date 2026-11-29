@@ -9,7 +9,7 @@ import {
   currentOwner, digest, discardDurableChat, DurableChatError, DurableProgress, invalidCheckpoint,
   isMemoryRef, MAX_OUTPUT_TOKENS, type DurableIdentity, type DurableMemoryRef,
 } from './chat-durable-state.js';
-import { PI_MODEL, piProviderFingerprint, supportsPiProvider } from './pi-model.js';
+import { PI_MODEL, THINKING_TOOL_ERROR, piProviderFingerprint, supportsPiProvider } from './pi-model.js';
 
 export { claimDurableChat, discardDurableChat, DurableChatError, reconcileDurableChat } from './chat-durable-state.js';
 
@@ -103,6 +103,9 @@ function isEmbeddingDegraded(message: Extract<Message, { role: 'toolResult' }>):
 }
 
 function errorForSettlement(reason: string, detail: unknown): DurableChatError {
+  if (detail === THINKING_TOOL_ERROR) {
+    return new DurableChatError('模型随工具调用返回了推理内容，当前模式无法回传。可用「? 关键词」直接查记忆，或切换模型后重试。');
+  }
   if (/^LLM request failed \(HTTP (401|403)\)$/.test(typeof detail === 'string' ? detail : '')) {
     return new DurableChatError('模型鉴权失败。请检查模型设置。');
   }

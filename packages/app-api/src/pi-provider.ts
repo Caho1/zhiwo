@@ -5,7 +5,7 @@ import {
   type AssistantMessage, type JsonObject, type JsonValue, type Message, type SimpleStreamOptions,
   type StreamFunction, type Tool, type ToolCall,
 } from '@zhiwo/pi-runtime';
-import { PI_MODEL, piRequestFromEnv } from './pi-model.js';
+import { PI_MODEL, THINKING_TOOL_ERROR, piRequestFromEnv } from './pi-model.js';
 import { emptyUsage, PiRequestError, readPiResponse, record, type DraftBlock, type DraftResponse } from './pi-provider-response.js';
 
 type Request = NonNullable<ReturnType<typeof piRequestFromEnv>>;
@@ -226,7 +226,7 @@ function normalize(draft: DraftResponse, config: Request, tools: Tool[], clean: 
   flush();
   if (draft.reason === 'toolUse') {
     if (!ids.size) throw new PiRequestError('LLM response missing tool calls');
-    if (rawThinking) throw new PiRequestError('LLM thinking mode requires the text chat route');
+    if (rawThinking) throw new PiRequestError(THINKING_TOOL_ERROR);
     const first = content.find((part) => part.type === 'toolCall');
     if (config.provider === 'gemini' && /(?:^|\/)gemini-[3-9]/i.test(config.model) && !first?.thoughtSignature) {
       throw new PiRequestError('LLM response missing tool signature');

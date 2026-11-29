@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { llmChatRequestFromEnv } from '@zhiwo/core';
 import type { Api, Model } from '@zhiwo/pi-runtime';
 
+export const THINKING_TOOL_ERROR = 'LLM thinking mode requires the text chat route';
+
 // Pi can reopen a finished submission even when the model has been removed from settings.
 // The concrete endpoint, model and credentials belong only to the outbound request.
 export const PI_MODEL: Model<Api> = {
