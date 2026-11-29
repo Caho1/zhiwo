@@ -19,6 +19,8 @@ export interface RecallOptions {
   budgetTokens?: number;
   receipt?: boolean;
   embedder?: Embedder | null;
+  /** Search existing vectors without sending record bodies to the embedding endpoint. */
+  cachedVectorsOnly?: boolean;
 }
 
 export interface Recall extends Delivery {
@@ -45,7 +47,7 @@ export async function recall(vault: Vault, policy: ClientPolicy, rawQuery: strin
   const filter = servedFilter(policy, { facets: opts.facets, spaces: opts.spaces, limit });
   const embedder = opts.embedder ?? null;
   const admissible = (h: Hit) => !refusal(policy, h.item, { context: opts.context });
-  const memo = {}; // the query is embedded at most once, however many searches follow
+  const memo = { cachedVectorsOnly: opts.cachedVectorsOnly }; // share one query vector across searches
   const r = await hybridRecall(vault, q.query, filter, embedder, memo);
   let hits = r.hits;
   // A candidate `deliver` will refuse (wrong situation, held, expired) must not use up a place a deliverable

@@ -30,10 +30,14 @@ export { ENTITY_KINDS, EntityStore, entityPage, suggestEntities, writeEntityPage
 export type * from './entities.js';
 export { importAgentDocsInVault, planChatImport, readAgentDocs, runChatImport } from './exports.js';
 export type * from './exports.js';
-export { discoverRuleFiles, extract, importDrafts, parseImport } from './extract.js';
+export {
+  applyPreparedExtraction, cancelPreparedExtraction, checkExtractionModelRecords, discoverRuleFiles,
+  extract, importDrafts, isPreparedExtraction, parseImport, prepareExtraction, preparedExtractionOutcomes,
+} from './extract.js';
 export type * from './extract.js';
 export { planDocImport, readFeishuConfig, runDocImport, saveFeishuConfig, syncFeishu } from './feishu.js';
 export type * from './feishu.js';
+export { atomicWrite } from './fsutil.js';
 export { applyBatchForget, getLastBatchSummary, planBatchForget, undoLastBatch } from './govern.js';
 export type * from './govern.js';
 export { BUILTIN_TRUSTED, permissionsOf, scanMemoryText } from './guard.js';
@@ -44,12 +48,15 @@ export { compileJournalDay, listJournalDays, writeJournalViews } from './journal
 export type * from './journal.js';
 export { consolidateEntities, internalize, planInternalize } from './internalize.js';
 export type * from './internalize.js';
-export { dshTranscriptFile, dshTranscriptsPath, statePath } from './layout.js';
+export {
+  appExtractionOperationId, appExtractionPlanDirectory, appExtractionPlanPath,
+  dshTranscriptFile, dshTranscriptsPath, statePath,
+} from './layout.js';
 export type * from './lib/contradictionGuards.js';
 export { embedConfigFromEnv, embedderFromEnv } from './lib/embedClient.js';
 export type * from './lib/embedClient.js';
 export {
-  LLM_CONFIG, LlmNotConfiguredError, completeJSON, isLlmConfigured, isLlmLocal,
+  LLM_CONFIG, LlmNotConfiguredError, completeJSON, isLlmConfigured, isLlmLocal, isLocalEndpoint,
   llmChatRequestFromEnv, llmConfigForEnv, modelOutputSanitizer, streamChat, stripModelThinking,
 } from './lib/llmClient.js';
 export type * from './lib/llmClient.js';
@@ -59,6 +66,7 @@ export { confidence, isDeliverable, standing } from './lifecycle.js';
 export type * from './lifecycle.js';
 export { tryLock } from './lock.js';
 export type * from './lock.js';
+export { recordDigest } from './markdown.js';
 export { OpsStore, hasPendingWork, pipelineStatus, processSources } from './pipeline.js';
 export type * from './pipeline.js';
 export { defaultSpaceFor, projectFromSlug, resolveProject, slugify } from './project.js';
@@ -71,6 +79,7 @@ export { VectorCache, embedText, ensureEmbedded, rememberSemantic } from './sema
 export type * from './semantic.js';
 export { SkillStore, importSkillDir } from './skills.js';
 export type * from './skills.js';
+export { appExtractionAllowed, renderForExtraction } from './sources.js';
 export type * from './sources.js';
 export { openDatabase } from './sqlite.js';
 export type * from './sqlite.js';

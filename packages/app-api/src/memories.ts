@@ -96,7 +96,12 @@ export async function getMemoryDetail(hooks: AppRuntimeHooks, id: string) {
       if (colon > 0) {
         const client = rest.slice(0, colon);
         const sid = rest.slice(colon + 1);
-        const src = vault.sources.find(`${client}:${sid}`);
+        const sources = client === 'app' ? vault.sources.getAppChatSources(sid) : [];
+        const quote = ev.quote;
+        // One conversation can span an original source and a desktop turn source.
+        // Link the evidence to the physical file containing its supporting text.
+        const src = (quote ? sources.find((s) => s.turns.some((t) => t.text.includes(quote))) : sources[0])
+          ?? vault.sources.find(`${client}:${sid}`);
         let excerpt: string | undefined;
         if (src && ev.quote) {
           const hit = src.turns.find((t) => t.text.includes(ev.quote!));

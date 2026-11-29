@@ -28,6 +28,8 @@
     ├── index.sqlite           全文索引（含记录与来源层 FTS5）。可删，会自动重建
     ├── vectors.sqlite         向量缓存。可删，重建会重新调用嵌入接口
     ├── ops.sqlite             抽取进度。可删，代价是全部重新抽取
+    ├── app-turn-origin/       认证本机桌面来源。随本机备份，排除跨端同步
+    ├── app-extract/           桌面归档的候选清单，配合 app-extract.lock 接续未完成的操作
     ├── queue/                 采集钩子留下的请求，由 zhiwo process 取走
     ├── history.sqlite         每条记录的历史版本。只追加，**不能**从别处重建
     ├── activity.jsonl         活动日志（超限按 `.1` 轮换）。只追加，**不能**从别处重建
@@ -81,7 +83,7 @@ evidence:
 | 字段 | 取值 | 默认 | 说明 |
 | --- | --- | --- | --- |
 | `rev` | 正整数 | `1` | 修订号。每次经由 Zhiwo 的修改加一；你手改文件不加，但改动会记进历史 |
-| `id` | `yyyymmdd-8位十六进制` | 必填 | 全库唯一。重复的 id 只认先索引到的那个，`zhiwo reindex` 会列出被跳过的 |
+| `id` | 字符串 | 必填 | 全库唯一。普通写入使用日期和随机后缀，桌面归档及直接保存的笔记使用预留 ID。重复的 ID 只认先索引到的那个，`zhiwo reindex` 会列出被跳过的 |
 | `facet` | `voice` `behavior` `knowledge` `thinking` `preference` `people` `fact` `decision` `convention` `note` | 必填 | 这条记录是关于什么的 |
 | `kind` | `fact` `episode` `trait` | `fact` | 层：一条陈述 / 发生过的一件事 / 跨多次经历的稳定模式 |
 | `basis` | `stated` `corrected` `observed` `inferred` | `stated` | 怎么知道的。权威顺序：纠正 > 说过 > 观察 > 推断 |
@@ -93,7 +95,7 @@ evidence:
 | `applies_to` | 场合路径列表，如 `coding`、`writing/twitter` | 空 | 空表示通用。按路径前缀匹配 |
 | `evidence` | `{ref, quote?, at?, untrusted?}` 列表 | 空 | `ref` 可以是 `item:<id>`、`session:…`、`import:…`、`file:…` 或网址。相同的 `ref` 只算一份依据；`untrusted: true` 的依据以及 `item:` / `consolidate:` 依赖关联不计入独立依据、佐证时间或假设晋升；归纳不会把不受信任的依据转成有效依据 |
 | `conflicts` | 记录 id 列表 | 空 | 和哪些记录矛盾。只由你裁决 |
-| `held_for` | `untrusted-client:<客户端>`、`injection:<规则名>` | 无 | 被扣住的原因。有它的记录是假设，攒多少依据都不会生效，只有 `zhiwo confirm` 能放行 |
+| `held_for` | 字符串 | 无 | 扣留原因，如 `untrusted-client:<客户端>`、`injection:<规则名>` 或 `attribution:unverified`。有它的记录保持假设，通常经 `zhiwo confirm` 放行。归档替代操作的中间记录会暂时标为 `archive-pending` 并留在本机 |
 | `needs_review` | `true` | 无 | 它依据的记录被替代、撤回或忘记了，或经 `flag_memory` / `zhiwo flag` 标为待核实 |
 | `review_reason` | 字符串 | 无 | 标为待核实的原因说明（只给用户看，绝不原样拼接进 AI 提示词；`confirm` 或 `zhiwo flag --clear` 时清除） |
 | `confidence` | 0～1 | 无 | 手动指定可信度，覆盖计算值 |
@@ -101,6 +103,7 @@ evidence:
 | `event_date` | 日期 | 无 | 事情发生的日期（不是记录的日期） |
 | `valid_from` / `valid_to` | 时间 | 无 | 有效期。被替代或撤回时自动填 `valid_to` |
 | `supersedes` / `superseded_by` | 记录 id | 无 | 替代链 |
+| `record_operations` | `{key, action, rev, digest?, promoted?}` 列表 | 空 | 桌面恢复用的写入效果及修订摘要，供归档重试查验 |
 | `tags` | 字符串列表 | 空 | |
 
 没写的字段取默认值，所以早期版本的文件不用改写。
@@ -161,7 +164,7 @@ evidence:
 
 ## 来源层：`sources/`
 
-会话原文单独存放，和从中抽取出的记录分开。一份会话一个文件：
+会话原文单独存放。同一会话可以有多个来源文件，`conversation` 把它们关联起来。下面是一份采集来源的示例。
 
 ```markdown
 ---
@@ -232,6 +235,18 @@ redactions:
 `zhiwo backfill` 把磁盘上已有的会话（`~/.claude/projects/`、`$CODEX_HOME/sessions` 或 `~/.codex/sessions/`、`~/.cursor/projects/*/agent-transcripts/`、`~/.gemini/tmp/*/chats/`、`~/.gemini/antigravity*/brain/*/.system_generated/logs/`）存进来源层。默认最近 30 天、只存不抽取（`extract: false`）。先用 `--dry-run` 看范围、会隐去几处、全部抽取大约要多少 token。
 
 token 估算：每个窗口的输入按「对话内容 + 约 1400 的提示词和已有记录」算，输出按 600～4000 算（推理模型的思考也算输出）。用真实的推理模型在 6 段样例对话上核对过：输入估算偏低约 14%，实际总量落在估算区间内。
+
+### 桌面记录与问答
+
+桌面首页可以随手记录，也可以提问。一条普通速记在本机来源写入成功后显示“已收下”，随后即可输入下一条。此时原话可在本机会话中查看。归档结果随后显示为已记下的卡片、待确认的推断或本轮没有新增记忆。用 `? 关键词`、`/找 关键词` 可以直接查询已生效且有权读取的记忆。
+
+新桌面来源以 `extraction_owner: app-turn` 指定逐轮归档，`extract` 仍表示用户是否许可抽取。来源 frontmatter 的 `app_turn_version`、`app_turns` 保存序号、原话范围、问答和归档状态、候选操作及卡片引用。`app_turn_proof` 与本机认证材料共同决定该来源能否启动本地任务。普通采集和已有会话仍按原窗口游标处理。桌面续聊的新段与旧来源共享会话归属。同步带来的桌面来源只参与历史展示。
+
+同一轮用稳定的 `turnId` 提交。速记的接收状态和归档待办一起保存，问答在最终回复写成时一并保存待办。重新打开应用会接续归档。卡片重试独立于已完成的答复。仅本地来源等待本地模型，无痕输入与查询使用内存且不建立归档待办。手动直存笔记以及未配置模型时的已有笔记模式仍支持在本机立即保存。
+
+桌面归档用本轮脱敏原话中的完整分句核对陈述和主张者。对不上原话的候选进入待确认。第三方推荐的记录保留主张者。Markdown 的写入效果和活动日志的 `operation` 用于在进程中断后恢复，重试沿用原动作与修订号。遇到已修改的目标时保留用户的版本，交由用户复核。
+
+
 
 ### 回看：那时候、时间线、原文
 

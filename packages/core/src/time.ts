@@ -154,11 +154,12 @@ export async function recallAsOf(
  * and superseded — oldest first. Retracted and forgotten records are left out.
  */
 export async function timeline(
-  vault: Vault, policy: ClientPolicy, topic: string, opts: TimeOptions = {},
+  vault: Vault, policy: ClientPolicy, topic: string, opts: TimeOptions & { currentOnly?: boolean; cachedVectorsOnly?: boolean } = {},
 ): Promise<Delivery & { degraded?: string }> {
   const r = await hybridRecall(vault, topic, servedFilter(policy, {
-    facets: opts.facets, spaces: opts.spaces, statuses: ['active', 'superseded'], limit: opts.limit ?? 30,
-  }), opts.embedder ?? null);
+    facets: opts.facets, spaces: opts.spaces,
+    statuses: opts.currentOnly ? ['active'] : ['active', 'superseded'], limit: opts.limit ?? 30,
+  }), opts.embedder ?? null, { cachedVectorsOnly: opts.cachedVectorsOnly });
   // Follow supersede chains so the old and new versions of a fact appear together.
   const byId = new Map(r.hits.map((h) => [h.item.id, h]));
   const queue = [...byId.values()];
@@ -176,7 +177,7 @@ export async function timeline(
   const ordered = [...byId.values()].sort((a, b) => whenOf(a.item).localeCompare(whenOf(b.item)));
   const d = deliver(vault, policy, ordered, {
     tool: opts.tool ?? 'timeline', query: topic, context: opts.context,
-    budgetTokens: opts.budgetTokens ?? 3000, receipt: opts.receipt, lifecycle: 'timeline',
+    budgetTokens: opts.budgetTokens ?? 3000, receipt: opts.receipt, lifecycle: opts.currentOnly ? 'current' : 'timeline',
   });
   return { ...d, degraded: r.degraded };
 }

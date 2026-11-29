@@ -23,6 +23,8 @@ import {
 import type { AppRuntimeHooks } from './types.js';
 
 export type * from './types.js';
+export { ChatArchiveWorker } from './chat-archive.js';
+export type { ChatArchiveUpdate } from './chat-archive.js';
 
 /** Build the bound transport-agnostic Desktop App API facade around runtime hooks. */
 export function createAppApi(hooks: AppRuntimeHooks = {}) {
